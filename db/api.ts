@@ -1,60 +1,103 @@
-const BASE_URL = "http://192.168.1.88:3000";
+import { supabase } from "./supabase";
 
 // ─────────────────────────────────────────
-// Hash password via backend
+// Register user via Supabase Auth
 // ─────────────────────────────────────────
-export const hashPassword = async (password: string): Promise<string | null> => {
-  try {
-    const res = await fetch(`${BASE_URL}/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    return data.hashedPassword;
-  } catch (error) {
-    console.error("hashPassword error:", error);
-    return null;
-  }
-};
-
-// ─────────────────────────────────────────
-// Verify password on login
-// ─────────────────────────────────────────
-export const verifyPassword = async (
+export const registerUser = async (
+  name: string,
+  username: string,
+  email: string,
   password: string,
-  hashedPassword: string
-): Promise<boolean> => {
+  date_of_birth: string
+): Promise<{ success: boolean; error?: string }> => {
   try {
-    const res = await fetch(`${BASE_URL}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password, hashedPassword }),
+    // Check if username already taken
+    const { data: existing } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("username", username)
+      .single();
+
+    if (existing) {
+      return { success: false, error: "Username is already taken." };
+    }
+
+    // Sign up via Supabase Auth
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { name, username, date_of_birth },
+      },
     });
-    return res.ok;
-  } catch (error) {
-    console.error("verifyPassword error:", error);
-    return false;
+
+    if (error) return { success: false, error: error.message };
+
+    // Update profiles table
+    if (data.user) {
+      await supabase.from("profiles").upsert({
+        id: data.user.id,
+        name,
+        username,
+        date_of_birth,
+      });
+    }
+
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message };
   }
 };
 
 // ─────────────────────────────────────────
-// Send OTP to email
+// Login via Supabase Auth
 // ─────────────────────────────────────────
-export const sendOTP = async (email: string): Promise<boolean> => {
+export const loginUser = async (
+  email: string,
+  password: string
+): Promise<{ success: boolean; user?: any; error?: string }> => {
   try {
-    const res = await fetch(`${BASE_URL}/auth/send-otp`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    return true;
-  } catch (error) {
-    console.error("sendOTP error:", error);
-    return false;
+
+    if (error) return { success: false, error: "Invalid email or password." };
+
+    // Get profile data
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", data.user.id)
+      .single();
+
+    return {
+      success: true,
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+        name: profile?.name || "",
+        username: profile?.username || "",
+        date_of_birth: profile?.date_of_birth || "",
+      },
+    };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+};
+
+// ─────────────────────────────────────────
+// Send OTP for forgot password
+// ─────────────────────────────────────────
+export const sendResetOTP = async (
+  email: string
+): Promise<{ success: boolean; error?: string }> => {
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(email);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message };
   }
 };
 
@@ -64,16 +107,40 @@ export const sendOTP = async (email: string): Promise<boolean> => {
 export const verifyOTP = async (
   email: string,
   otp: string
-): Promise<boolean> => {
+): Promise<{ success: boolean; error?: string }> => {
   try {
-    const res = await fetch(`${BASE_URL}/auth/verify-otp`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, otp }),
+    const { error } = await supabase.auth.verifyOtp({
+      email,
+      token: otp,
+      type: "signup",
     });
-    return res.ok;
-  } catch (error) {
-    console.error("verifyOTP error:", error);
-    return false;
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message };
   }
+};
+
+// ─────────────────────────────────────────
+// Update password after OTP verified
+// ─────────────────────────────────────────
+export const updatePassword = async (
+  newPassword: string
+): Promise<{ success: boolean; error?: string }> => {
+  try {
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+};
+
+// ─────────────────────────────────────────
+// Logout
+// ─────────────────────────────────────────
+export const logoutUser = async (): Promise<void> => {
+  await supabase.auth.signOut();
 };

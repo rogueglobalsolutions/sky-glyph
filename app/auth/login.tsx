@@ -1,5 +1,4 @@
-import { verifyPassword } from "@/db/api";
-import { getUserByUsername } from "@/db/database";
+import { loginUser } from "@/db/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import React, { useState } from "react";
@@ -19,46 +18,30 @@ import {
 } from "react-native";
 
 export default function LoginScreen() {
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async () => {
-    if (!username || !password) {
+    if (!email || !password) {
       Alert.alert("Error", "Please fill in all fields.");
       return;
     }
 
     setLoading(true);
-    try {
-      // Get user from SQLite by username
-      const user = getUserByUsername(username);
-      if (!user) {
-        Alert.alert("Error", "Invalid username or password.");
-        setLoading(false);
-        return;
-      }
+    const result = await loginUser(email, password);
+    setLoading(false);
 
-      // Verify password via backend
-      const isMatch = await verifyPassword(password, (user as any).password);
-      if (!isMatch) {
-        Alert.alert("Error", "Invalid username or password.");
-        setLoading(false);
-        return;
-      }
-      await AsyncStorage.setItem("currentUser", JSON.stringify(user));
-      router.replace("/dashboard/home");
-
-      // Success — redirect to dashboard
-      router.replace("/dashboard/home");
-    } catch (error) {
-      console.error("Login error:", error);
-      Alert.alert("Error", "Something went wrong. Please try again.");
-    } finally {
-      setLoading(false);
+    if (!result.success) {
+      Alert.alert("Error", result.error || "Invalid email or password.");
+      return;
     }
+
+    // Save user to AsyncStorage
+    await AsyncStorage.setItem("currentUser", JSON.stringify(result.user));
+    router.replace("/dashboard/home");
   };
 
   return (
@@ -76,44 +59,32 @@ export default function LoginScreen() {
         automaticallyAdjustKeyboardInsets={true}
         showsVerticalScrollIndicator={false}
       >
-        {/* Logo */}
         <View style={styles.logoContainer}>
-          <Image
-            source={require("@/constants/logo.png")}
-            style={styles.logo}
-            resizeMode="contain"
-          />
+          <Image source={require("@/constants/logo.png")} style={styles.logo} resizeMode="contain" />
         </View>
 
-        {/* Header */}
         <View style={styles.header}>
           <Text style={styles.title}>Welcome Back!</Text>
           <Text style={styles.subtitle}>Sign in to your account</Text>
         </View>
 
-        {/* Form */}
         <View style={styles.form}>
-          <Text style={styles.label}>USERNAME:</Text>
+          <Text style={styles.label}>EMAIL:</Text>
           <TextInput
-            style={[styles.input, focusedField === "username" && styles.inputFocused]}
-            placeholder="Enter your username"
+            style={[styles.input, focusedField === "email" && styles.inputFocused]}
+            placeholder="Enter your email"
             placeholderTextColor="#aab"
-            value={username}
-            onChangeText={setUsername}
-            onFocus={() => setFocusedField("username")}
+            value={email}
+            onChangeText={setEmail}
+            onFocus={() => setFocusedField("email")}
             onBlur={() => setFocusedField(null)}
+            keyboardType="email-address"
             autoCapitalize="none"
             editable={!loading}
           />
 
           <Text style={styles.label}>PASSWORD:</Text>
-          <View
-            style={[
-              styles.input,
-              styles.passwordWrapper,
-              focusedField === "password" && styles.inputFocused,
-            ]}
-          >
+          <View style={[styles.input, styles.passwordWrapper, focusedField === "password" && styles.inputFocused]}>
             <TextInput
               style={styles.passwordInput}
               placeholder="Enter your password"
@@ -126,9 +97,7 @@ export default function LoginScreen() {
               editable={!loading}
             />
             <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-              <Text style={styles.showToggle}>
-                {showPassword ? "Hide" : "Show"}
-              </Text>
+              <Text style={styles.showToggle}>{showPassword ? "Hide" : "Show"}</Text>
             </TouchableOpacity>
           </View>
 
@@ -145,11 +114,7 @@ export default function LoginScreen() {
             onPress={handleLogin}
             disabled={loading}
           >
-            {loading ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <Text style={styles.loginText}>Log in</Text>
-            )}
+            {loading ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.loginText}>Log in</Text>}
           </TouchableOpacity>
 
           <View style={styles.divider}>
